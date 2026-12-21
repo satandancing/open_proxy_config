@@ -165,6 +165,8 @@ def mihomo_proxy_from_warp_config(
         "public-key": peer.get("public_key"),
         "udp": True,
         "mtu": 1280,
+        "remote-dns-resolve": True,
+        "dns": ["1.1.1.1", "1.0.0.1"],
     }
     if client_ipv6:
         proxy["ipv6"] = client_ipv6
@@ -223,6 +225,7 @@ def load_or_create_warp_account(
     os.makedirs(output_dir, exist_ok=True)
     with open(state_path, "w", encoding="utf-8") as f:
         json.dump(account, f, indent=2)
+    os.chmod(state_path, 0o600)
     return account
 
 
@@ -236,6 +239,7 @@ class WarpSource(Source):
         endpoint_host: str = "162.159.123.1",
         endpoint_port: int = 2408,
         client_ipv4: str = "172.16.0.2",
+        alternate_endpoints: list[str] | None = None,
     ) -> None:
         self.output_dir = output_dir
         self.register_if_missing = register_if_missing
@@ -243,6 +247,7 @@ class WarpSource(Source):
         self.endpoint_host = endpoint_host
         self.endpoint_port = endpoint_port
         self.client_ipv4 = client_ipv4
+        self.alternate_endpoints = alternate_endpoints
 
     def fetch(self) -> SourceResult:
         result = SourceResult(source_id=self.source_id)
@@ -268,6 +273,58 @@ class WarpSource(Source):
         except Exception as e:
             result.errors.append(f"warp config: {e}")
             return result
-        result.proxies = [proxy]
+        alternates = _configured_alternates(
+            getattr(self, "alternate_endpoints", None),
+            fallback_host=self.endpoint_host,
+            fallback_port=self.endpoint_port,
+        )
+        result.proxies = expand_warp_endpoints(proxy, alternates)
         result.extras["account_present"] = True
         return result
+
+
+DEFAULT_WARP_ENDPOINTS = (
+    ("162.159.192.1", 2408),
+    ("188.114.96.1", 2408),
+    ("162.159.193.1", 500),
+)
+
+
+def _configured_alternates(
+    raw: list[str] | None,
+    *,
+    fallback_host: str,
+    fallback_port: int,
+) -> list[tuple[str, int]]:
+    items = list(raw or [])
+    if not items:
+        items = [f"{host}:{port}" for host, port in DEFAULT_WARP_ENDPOINTS]
+        items.append(f"{fallback_host}:{fallback_port}")
+    parsed: list[tuple[str, int]] = []
+    for item in items:
+        host, _, port_s = str(item).rpartition(":")
+        if not host or not port_s.isdigit():
+            continue
+        parsed.append((host, int(port_s)))
+    return parsed
+
+
+def expand_warp_endpoints(
+    base: dict[str, Any],
+    alternates: list[tuple[str, int]],
+) -> list[dict[str, Any]]:
+    nodes = [dict(base)]
+    seen = {(str(base.get("server")), int(base.get("port") or 0))}
+    index = 2
+    for host, port in alternates:
+        key = (host, port)
+        if key in seen:
+            continue
+        seen.add(key)
+        clone = dict(base)
+        clone["server"] = host
+        clone["port"] = port
+        clone["name"] = f"{base.get('name', 'WARP')}-{index}"
+        nodes.append(clone)
+        index += 1
+    return nodes

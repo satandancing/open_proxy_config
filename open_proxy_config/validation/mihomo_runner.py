@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import platform
@@ -12,8 +13,9 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
@@ -38,6 +40,32 @@ def mihomo_asset_name(version: str) -> str:
     return f"mihomo-linux-{arch_tag}-{version}.gz"
 
 
+def verify_download_digest(path: str | Path, digest: str) -> None:
+    if not digest or not str(digest).startswith("sha256:"):
+        raise ValueError(f"checksum digest missing for {path}")
+    expected = str(digest).split(":", 1)[1].lower()
+    actual = hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    if actual != expected:
+        raise ValueError(f"checksum mismatch for {path}")
+
+
+def fetch_release_digest(version: str, asset: str) -> str:
+    url = f"https://api.github.com/repos/MetaCubeX/mihomo/releases/tags/{version}"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "open-proxy-config",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        payload = json.loads(resp.read().decode())
+    for item in payload.get("assets") or []:
+        if item.get("name") == asset and item.get("digest"):
+            return str(item["digest"])
+    raise ValueError(f"checksum digest missing for {asset}")
+
+
 def ensure_mihomo(version: str, cache_dir: str | Path) -> Path:
     cache = Path(cache_dir)
     cache.mkdir(parents=True, exist_ok=True)
@@ -47,8 +75,14 @@ def ensure_mihomo(version: str, cache_dir: str | Path) -> Path:
     asset = mihomo_asset_name(version)
     url = MIHOMO_RELEASE_BASE.format(version=version) + asset
     gz_path = cache / asset
+    digest = fetch_release_digest(version, asset)
     if not gz_path.is_file():
         urllib.request.urlretrieve(url, gz_path)
+    try:
+        verify_download_digest(gz_path, digest)
+    except ValueError:
+        gz_path.unlink(missing_ok=True)
+        raise
     import gzip
 
     with gzip.open(gz_path, "rb") as f_in:
@@ -131,6 +165,15 @@ def _proxy_delay_ms(
     return None
 
 
+def probe_with_retry(probe: Callable[[], int | None], attempts: int = 2) -> int | None:
+    last: int | None = None
+    for _ in range(max(1, attempts)):
+        last = probe()
+        if last is not None:
+            return last
+    return last
+
+
 def l3_test_proxies(
     proxies: list[dict[str, Any]],
     *,
@@ -207,12 +250,21 @@ def l3_test_proxies(
                     stats["failed"] += len(batch)
                     stats["tested"] += len(batch)
                     continue
-                for p in batch:
+                workers = max(1, min(concurrency, len(batch), 16))
+
+                def _probe(proxy: dict[str, Any]) -> tuple[dict[str, Any], int | None]:
+                    delay = probe_with_retry(
+                        lambda: _proxy_delay_ms(
+                            controller_port, proxy["name"], test_url, timeout_ms
+                        )
+                    )
+                    return proxy, delay
+
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    probed = list(pool.map(_probe, batch))
+                for p, delay in probed:
                     stats["tested"] += 1
                     typ = str(p.get("type", "unknown"))
-                    delay = _proxy_delay_ms(
-                        controller_port, p["name"], test_url, timeout_ms
-                    )
                     if delay is not None:
                         passed.append(p)
                         stats["passed"] += 1

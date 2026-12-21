@@ -37,5 +37,7 @@ def main(argv: list[str] | None = None) -> int:
                 json.dumps(report.__dict__, indent=2, default=str), encoding="utf-8"
             )
         print(json.dumps(report.__dict__, indent=2, default=str))
+        if report.l3_stats.get("full_config_test") is False:
+            return 1
         return 0 if report.output_written else 1
     return 1

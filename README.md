@@ -25,8 +25,9 @@ python -m open_proxy_config build -c config.yaml
 
 | 文件 | 说明 |
 |------|------|
-| `mihomo.yaml` | 完整 Mihomo 配置（分组、规则） |
-| `provider.yaml` | 仅 `proxies` 列表，可作 Proxy Provider |
+| `mihomo.yaml` | 可公开的 Mihomo 配置（分组、规则）。默认不含 WARP 私钥 |
+| `mihomo.local.yaml` | 本地完整配置，包含 WARP。不要提交或发布 |
+| `provider.yaml` | 仅公开 `proxies` 列表，可作 Proxy Provider |
 | `ovpn/*.ovpn` | VPN Gate 原始配置（可选） |
 
 ## 导入 Clash Verge Rev
@@ -48,8 +49,8 @@ python -m open_proxy_config build -c config.yaml
 | `WARP_DEVICE_ID` | 注册返回的设备 ID |
 | `WARP_ACCESS_TOKEN` | 注册返回的访问令牌 |
 
-- **本地**：写入环境变量；或在 `output_dir` 下自动生成 `.warp-account.json`（已在 `.gitignore` 中忽略）。
-- **GitHub Actions**：在仓库 **Secrets** 中配置上述三项；若未配置且 `register_if_missing: true`，工作流会在 runner 上临时注册（凭据仅存在于该次构建产物目录，不会进入 git 历史）。
+- **本地**：写入环境变量；或在 `output_dir` 下自动生成 `.warp-account.json`（已在 `.gitignore` 中忽略）。本地使用请导入 `mihomo.local.yaml`。
+- **GitHub Actions**：在仓库 **Secrets** 中配置上述三项；若未配置且 `register_if_missing: true`，工作流会在 runner 上临时注册。默认 `include_in_public_subscription: false`，公开的 `dist` 分支不会写入 WARP 私钥。只有在确认仓库和订阅都仅对授权成员可见时，才考虑打开这个开关。
 
 > WARP 为 **个人免费 WARP** 注册流程，**不是** Cloudflare One / Zero Trust 企业设备自动发现。
 >
@@ -59,6 +60,7 @@ python -m open_proxy_config build -c config.yaml
 
 - **Shadowrocket** 等不支持 Mihomo `openvpn` 出站的客户端，请仅使用聚合源中的 SS/VMess 等节点，或单独导入 `ovpn` 文件到支持 OpenVPN 的应用。
 - **公开免费节点**由第三方运营，可能存在窃听、劫持、恶意日志；**不要**用于银行、工作账号或任何敏感业务。
+- 公开订阅默认引用 MetaCubeX `meta-rules-dat` 规则集，并在 `MATCH` 之前执行国内直连。客户端首次加载时需要能下载这些规则文件。
 - VPN Gate 节点可用率波动大；OpenVPN 在 CI/默认可用性探测中**不做 L3 delay 测速**（`skip_openvpn_l3: true`），以免超时。这些节点**仍会写入配置**，不会丢弃：
   - 节点名称追加后缀 **` [未测速]`**
   - 归入独立策略组 **`VPNGate-未测速`**（`select`），且**不会**进入 `AUTO` url-test 组

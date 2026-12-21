@@ -5,6 +5,7 @@ from open_proxy_config.safety.http_client import SafeHttpClient
 from open_proxy_config.sources.base import Source, SourceResult
 from open_proxy_config.util.dedupe import dedupe_proxies
 from open_proxy_config.util.naming import make_unique_names
+from open_proxy_config.util.quota import select_balanced_proxies
 
 
 class AggregatorSource(Source):
@@ -29,7 +30,7 @@ class AggregatorSource(Source):
             except Exception as e:
                 result.errors.append(f"{url}: {e}")
                 continue
-            nodes = parse_subscription_blob(raw)[: self.max_nodes_per_url]
+            nodes = select_balanced_proxies(parse_subscription_blob(raw), self.max_nodes_per_url)
             all_nodes.extend(nodes)
         all_nodes = dedupe_proxies(all_nodes)
         result.proxies = make_unique_names(all_nodes, prefix="PUB")
