@@ -6,10 +6,12 @@ from typing import Any
 
 _REQUIRED: dict[str, list[str]] = {
     "ss": ["server", "port", "cipher", "password"],
+    "ssr": ["server", "port", "cipher", "password", "protocol", "obfs"],
     "vmess": ["server", "port", "uuid"],
     "vless": ["server", "port", "uuid"],
     "trojan": ["server", "port", "password"],
     "hysteria2": ["server", "port", "password"],
+    "http": ["server", "port"],
     "wireguard": ["server", "port", "private-key"],
     "openvpn": ["server", "port", "proto", "ca"],
 }

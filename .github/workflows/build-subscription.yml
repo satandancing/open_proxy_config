@@ -8,6 +8,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: build-subscription
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -26,6 +30,13 @@ jobs:
       - name: Prepare config
         run: cp config.example.yaml config.yaml
 
+      - name: Restore previous subscription
+        run: |
+          mkdir -p dist
+          git fetch origin dist || true
+          git show origin/dist:provider.yaml > dist/provider.yaml || true
+          git show origin/dist:mihomo.yaml > dist/mihomo.yaml || true
+
       - name: Run unit tests
         run: python3 -m pytest tests -m "not integration" -v
 
@@ -42,7 +53,6 @@ jobs:
 
       - name: Publish to dist branch
         run: |
-          git fetch origin dist || true
           mkdir -p publish
           cp dist/mihomo.yaml dist/provider.yaml publish/
           if [ -d dist/ovpn ]; then cp -r dist/ovpn publish/; fi

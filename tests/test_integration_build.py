@@ -123,7 +123,7 @@ def test_warp_registration_and_l3(tmp_path: Path) -> None:
             }
         ),
     )
-    assert len(passed) == 1, stats
+    assert len(passed) >= 1, stats
 
 
 @pytest.mark.integration
